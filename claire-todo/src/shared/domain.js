@@ -1,5 +1,5 @@
 export const DEFAULT_COLOR_PRESETS = ["#ffffff", "#fef3c7", "#dcfce7", "#dbeafe", "#fce7f3", "#ede9fe"];
-const TIMER_STATES = new Set(["idle", "running", "paused"]);
+const TIMER_STATES = new Set(["idle", "running", "paused", "finished"]);
 
 function normalizeIsoDate(value) {
   if (!value) return "";
@@ -131,22 +131,53 @@ export function getTodoTimerElapsedMs(item, now = new Date().toISOString()) {
   const startedAt = Date.parse(item?.timerStartedAt);
   const nowTime = Date.parse(now);
   if (!Number.isFinite(startedAt) || !Number.isFinite(nowTime)) return elapsedMs;
-  return Math.max(0, Math.round(elapsedMs + nowTime - startedAt));
+  const runningMs = Math.max(0, Math.round(elapsedMs + nowTime - startedAt));
+  return item.countdownDurationMs
+    ? Math.min(runningMs, item.countdownStartElapsedMs + item.countdownDurationMs)
+    : runningMs;
 }
 
-// 切换单条待办计时，并自动暂停其它正在计时的待办。
-export function toggleTodoTimer(items, id, now = new Date().toISOString()) {
+export function getTodoCountdownDeadline(item) {
+  if (item?.timerState !== "running" || !item.countdownDurationMs) return 0;
+  // The cumulative time before this round does not consume its countdown.
+  return Date.parse(item.timerStartedAt) + item.countdownStartElapsedMs + item.countdownDurationMs - item.timerElapsedMs;
+}
+
+export function finishDueTodoCountdowns(items, now) {
+  const time = Date.parse(now);
+  return items.map((item) => {
+    const deadline = getTodoCountdownDeadline(item);
+    return deadline && time >= deadline ? pauseTodoTimerItem(item, now, false) : item;
+  });
+}
+
+export function toggleTodoTimer(items, id, now = new Date().toISOString(), countdownDurationMs) {
   const source = normalizeTodoItems(items);
   const nowIso = normalizeNow(now);
   const target = source.find((item) => item.id === id);
   if (!target) return source;
-  const targetIsRunning = target.timerState === "running";
+  let next;
+  if (countdownDurationMs !== undefined) {
+    if (target.timerState === "running" || target.timerState === "paused") return source;
+    next = startTodoTimerItem({
+      ...target,
+      countdownDurationMs,
+      countdownStartElapsedMs: countdownDurationMs ? target.timerElapsedMs : 0
+    }, nowIso);
+  } else if (target.timerState === "running") {
+    next = pauseTodoTimerItem(target, nowIso, target.timerFocused);
+  } else {
+    if (target.timerState === "finished") return source;
+    next = startTodoTimerItem(target, nowIso);
+  }
 
-  return normalizeTodoTimerFocusList(source.map((item) => (
-    item.id === id
-      ? targetIsRunning ? pauseTodoTimerItem(item, nowIso, item.timerFocused) : startTodoTimerItem(item, nowIso)
-      : item
-  )));
+  return normalizeTodoTimerFocusList(source.map((item) => {
+    if (item.id === id) return next;
+    if (next.timerState === "running" && item.timerState === "running" && (next.countdownDurationMs || item.countdownDurationMs)) {
+      return pauseTodoTimerItem(item, nowIso, item.timerFocused);
+    }
+    return item;
+  }));
 }
 
 // 切换当前悬浮球关注的计时任务。
@@ -158,9 +189,10 @@ export function toggleFocusedTodoTimer(items, now = new Date().toISOString()) {
       item.timerState === "running" ? pauseTodoTimerItem(item, nowIso, item.timerFocused) : item
     )));
   }
-  if (!source.some((item) => item.timerState === "paused")) return source;
+  const focused = source.find((item) => item.timerFocused);
+  if (focused?.countdownDurationMs) return toggleTodoTimer(source, focused.id, nowIso);
   return normalizeTodoTimerFocusList(source.map((item) => (
-    item.timerState === "paused" ? startTodoTimerItem(item, nowIso) : item
+    item.timerState === "paused" && !item.countdownDurationMs ? startTodoTimerItem(item, nowIso) : item
   )));
 }
 
@@ -260,12 +292,15 @@ function normalizeTodoTimerFields(item) {
   const timerStartedAt = normalizeIsoDate(item?.timerStartedAt);
   const timerLastTickAt = normalizeIsoDate(item?.timerLastTickAt);
   const timerFirstStartedAt = normalizeIsoDate(item?.timerFirstStartedAt);
+  const countdownDurationMs = normalizeDurationMs(item?.countdownDurationMs);
+  const countdownStartElapsedMs = Math.min(timerElapsedMs, normalizeDurationMs(item?.countdownStartElapsedMs));
   const timerState = requestedState === "running" && timerStartedAt
     ? "running"
     : requestedState === "paused"
       ? "paused"
-      : "idle";
-  const timerOrderAt = timerState === "idle"
+      : requestedState === "finished" && countdownDurationMs ? "finished" : "idle";
+  const active = timerState === "running" || timerState === "paused";
+  const timerOrderAt = !active
     ? ""
     : timerFirstStartedAt || timerStartedAt || timerLastTickAt || normalizeIsoDate(item?.updatedAt) || normalizeIsoDate(item?.createdAt);
   return {
@@ -274,7 +309,8 @@ function normalizeTodoTimerFields(item) {
     timerStartedAt: timerState === "running" ? timerStartedAt : "",
     timerLastTickAt: timerState === "running" ? timerLastTickAt || timerStartedAt : "",
     timerFirstStartedAt: timerOrderAt,
-    timerFocused: timerState !== "idle" && Boolean(item?.timerFocused)
+    timerFocused: active && Boolean(item?.timerFocused),
+    ...(countdownDurationMs ? { countdownDurationMs, countdownStartElapsedMs } : {})
   };
 }
 
@@ -283,7 +319,7 @@ function normalizeTodoTimerFocus(item, index, items) {
   const activeIndex = findEarliestTimerIndex(items);
   return {
     ...item,
-    timerFocused: activeIndex === index && item.timerState !== "idle"
+    timerFocused: activeIndex === index
   };
 }
 
@@ -297,7 +333,7 @@ function findEarliestTimerIndex(items) {
   let activeIndex = -1;
   let activeTime = Number.POSITIVE_INFINITY;
   items.forEach((item, index) => {
-    if (item.timerState === "idle") return;
+    if (item.timerState !== "running" && item.timerState !== "paused") return;
     const time = timerFocusTime(item);
     if (time < activeTime) {
       activeIndex = index;
@@ -328,14 +364,16 @@ function startTodoTimerItem(item, now) {
 
 // 将待办切换为暂停态，同时结算本轮运行时长。
 function pauseTodoTimerItem(item, now, focused) {
+  const timerElapsedMs = getTodoTimerElapsedMs(item, now);
+  const finished = item.countdownDurationMs && timerElapsedMs >= item.countdownStartElapsedMs + item.countdownDurationMs;
   return {
     ...item,
-    timerState: "paused",
-    timerElapsedMs: getTodoTimerElapsedMs(item, now),
+    timerState: finished ? "finished" : "paused",
+    timerElapsedMs,
     timerStartedAt: "",
     timerLastTickAt: "",
-    timerFirstStartedAt: item.timerFirstStartedAt || item.timerStartedAt || now,
-    timerFocused: focused,
+    timerFirstStartedAt: finished ? "" : item.timerFirstStartedAt || item.timerStartedAt || now,
+    timerFocused: !finished && focused,
     updatedAt: now
   };
 }

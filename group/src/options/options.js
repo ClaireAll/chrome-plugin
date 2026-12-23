@@ -111,6 +111,7 @@ function render() {
     ${renderManage()}
     ${renderSettings()}
   `;
+  app.querySelector(".move-picker-popover")?.showPopover();
 }
 
 function showRuntimeError(error) {
@@ -119,7 +120,6 @@ function showRuntimeError(error) {
 }
 
 function renderManage() {
-  const groups = searchTree(state.data, state.query).toSorted((left, right) => Number(left.hidden === true) - Number(right.hidden === true));
   const selected = state.data.groups.find((group) => group.id === state.selectedGroupId) || state.data.groups[0];
   const selectedPages = selected?.pages || [];
   const selectedColor = selected ? getGroupColor(selected) : "";
@@ -137,7 +137,7 @@ function renderManage() {
           ${renderIconButton("open-selected-group", "folder-open", "打开分组", selected ? "" : "disabled", "primary")}
         </div>
         <div class="group-list-items">
-          ${groups.length ? groups.map(renderGroupButton).join("") : `<div class="empty">暂无分组</div>`}
+          ${renderGroupList()}
         </div>
       </aside>
       <section class="page-list">
@@ -179,6 +179,11 @@ function renderManage() {
       </section>
     </section>
   `;
+}
+
+function renderGroupList() {
+  const groups = searchTree(state.data, state.query).toSorted((left, right) => Number(left.hidden === true) - Number(right.hidden === true));
+  return groups.length ? groups.map(renderGroupButton).join("") : `<div class="empty">暂无分组</div>`;
 }
 
 function renderGroupButton(group) {
@@ -278,7 +283,7 @@ function renderMoveButton(pageId, currentGroupId) {
       ${renderIconButton("toggle-page-move", "move", "移动到", `data-page-id="${escapeAttribute(pageId)}"`)}
       ${
         state.movePopupPageId === pageId
-          ? `<div class="picker-popover move-picker-popover">
+          ? `<div class="picker-popover move-picker-popover" popover="manual">
               ${targets.map((group) => `
                 <button type="button" class="move-option" data-action="move-page" data-page-id="${escapeAttribute(pageId)}" data-target-group-id="${escapeAttribute(group.id)}">
                   <span class="group-item-icon" style="--group-color: ${escapeAttribute(getGroupColor(group))}">${escapeHtml(getGroupIcon(group))}</span>
@@ -462,7 +467,7 @@ async function handleClick(event) {
 function handleInput(event) {
   if (event.target.dataset.field === "query") {
     state.query = event.target.value;
-    render();
+    app.querySelector(".group-list-items").innerHTML = renderGroupList();
   }
   if (event.target.dataset.field === "public-url") {
     state.publicUrlDraft = event.target.value;
@@ -821,11 +826,13 @@ async function commitPageRename(pageId, value = state.editingPageName) {
 
 function togglePageMovePicker(pageId) {
   if (!state.data.groups.some((group) => group.pages.some((page) => page.id === pageId))) return;
+  const scrollTop = app.querySelector(".page-list").scrollTop;
   closePickers();
   state.editingPageId = "";
   state.editingPageName = "";
   state.movePopupPageId = state.movePopupPageId === pageId ? "" : pageId;
   render();
+  app.querySelector(".page-list").scrollTop = scrollTop;
 }
 
 async function deleteSelectedGroup(groupId) {
@@ -965,7 +972,7 @@ async function persistData(message, afterWrite) {
     if (typeof afterWrite === "function") await afterWrite();
     await notifyContentDataUpdated();
   }
-  await loadAll();
+  await loadAll({ preserveNotice: !result.ok });
   return result;
 }
 

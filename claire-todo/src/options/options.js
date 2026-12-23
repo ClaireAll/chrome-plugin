@@ -1,6 +1,7 @@
 import { buildEChartsHeatmapOption, buildWeeklySummary, getWeekRange } from "../shared/weekly-summary.js";
 import { MESSAGE_TYPES } from "../shared/messages.js";
 import { normalizeCompletedData } from "../shared/domain.js";
+import { getCompletedStatus } from "../shared/data-location.js";
 import {
   createCompletedJsonFile,
   pickCompletedJsonFile,
@@ -62,6 +63,7 @@ const COMPLETION_CATS_RELOAD_MESSAGE = "小猫设置后台版本较旧，请在 
 let completedData = { completed: [] };
 let completedDataRevision = 0;
 let completedStatus = null;
+let fileStatusReadError = "";
 let completedMutationBusy = false;
 let completedCacheError = "";
 let completedCacheVersion = 0;
@@ -77,9 +79,18 @@ let settings = { ballSize: BALL_SIZE_DEFAULT, ballThemeColor: "#2563eb", colorPr
 let chart = null;
 let weeklyChartFrame = 0;
 let selectedWeeklyStartKey = "";
+const INITIAL_READ_TIMEOUT_MS = 5000;
 
 function sendMessage(type, payload = {}) {
   return chrome.runtime.sendMessage({ type, payload });
+}
+
+function readInitialStatus(read) {
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("读取状态超时")), INITIAL_READ_TIMEOUT_MS);
+  });
+  return Promise.race([Promise.resolve().then(read), deadline]).finally(() => clearTimeout(timer));
 }
 
 function createButton(label, className, onClick) {
@@ -949,8 +960,9 @@ async function showCompletedFileResult(result) {
 async function refreshState() {
   applyCompletedData(completedData);
   const cachedDataReady = refreshCachedCompletedData();
+  void refreshLocalFileStatus();
   const settingsVersion = settingsCacheVersion;
-  const state = await sendMessage(MESSAGE_TYPES.GET_STATE).catch(() => ({ ok: false }));
+  const state = await readInitialStatus(() => sendMessage(MESSAGE_TYPES.GET_STATE)).catch(() => ({ ok: false }));
   if (state.ok) {
     if (settingsVersion === settingsCacheVersion) settings = sanitizeSettings(state.settings);
     if (hasCompletionCatsSettings(state.settings)) {
@@ -965,7 +977,6 @@ async function refreshState() {
     } else {
       requireCompletionCatsReload();
     }
-    applyCompletedStatus(state.completedStatus);
   }
   if (!state.ok) {
     completionCatsStatusText = "加载失败";
@@ -978,6 +989,24 @@ async function refreshState() {
   renderCompletionCats();
   await cachedDataReady;
   await refreshCompletedData();
+}
+
+async function refreshLocalFileStatus() {
+  const showUnavailable = () => {
+    if (completedStatus?.bound !== undefined) return;
+    fileStatusReadError = "暂时无法读取文件状态，可刷新设置页重试。";
+    updateCompletedFileCard();
+  };
+  const timer = setTimeout(showUnavailable, INITIAL_READ_TIMEOUT_MS);
+  try {
+    const status = await getCompletedStatus();
+    if (status.ok === false) throw new Error(status.message);
+    if (completedStatus?.bound === undefined) applyCompletedStatus(status);
+  } catch {
+    showUnavailable();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function refreshCachedCompletedData() {
@@ -1008,10 +1037,17 @@ function applyCachedCompletedState(saved) {
 
 function applyCompletedStatus(status) {
   if (status?.storage) completedStatus = { ...completedStatus, storage: status.storage };
+  if (status?.bound === false) {
+    fileStatusReadError = "";
+    completedStatus = { storage: completedStatus?.storage, ...status, fileName: "", permission: "" };
+    updateCompletedFileCard();
+    return;
+  }
   if (!status?.fileName) {
     updateCompletedFileCard();
     return;
   }
+  fileStatusReadError = "";
   completedStatus = {
     fileName: status.fileName,
     permission: status.permission || completedStatus?.permission || "",
@@ -1070,29 +1106,27 @@ function completedFileRecoveryText(reason, hasFile) {
 function updateCompletedFileCard(detail = "") {
   const reason = completedStatus?.fileSyncError || "";
   const hasFile = Boolean(completedStatus?.fileName) && completedStatus?.bound !== false && reason !== "missing_file";
-  const needsPermission = hasFile && reason === "permission_denied";
+  const permission = hasFile ? completedStatus.permission : "";
+  const granted = permission === "granted";
   elements.pickCompletedFile.textContent = hasFile ? "更换文件" : "选择文件";
-  elements.requestCompletedPermission.textContent = needsPermission ? "重新授权" : "权限管理";
+  elements.requestCompletedPermission.textContent = hasFile && !granted ? "重新授权" : "权限管理";
   elements.requestCompletedPermission.disabled = !hasFile;
   elements.requestCompletedPermission.title = hasFile ? "管理 JSON 文件读写权限" : "请先选择或新建 JSON 文件";
   if (completedStatus?.storage === "browser") {
     elements.completedFileName.textContent = "浏览器本地存储";
     elements.completedPermissionBadge.textContent = "本地保存";
     elements.completedPermissionBadge.dataset.state = "granted";
-    const recoveryText = completedFileRecoveryText(reason, hasFile);
-    elements.completedFileStatus.textContent = recoveryText || (detail
+    const recoveryText = completedFileRecoveryText(reason || (completedStatus.bound === false ? "missing_file" : ""), hasFile);
+    elements.completedFileStatus.textContent = fileStatusReadError || recoveryText || (detail
       ? `浏览器本地保存 · ${detail}`
       : "当前保存位置：浏览器本地（JSON 文件可选）");
     if (completedCacheError) elements.completedFileStatus.textContent += " · " + completedCacheError;
     return;
   }
-  const fileName = completedStatus?.fileName || "todo-completed.json";
-  const permission = completedStatus?.permission || "";
-  const granted = permission === "granted";
-  elements.completedFileName.textContent = fileName;
+  elements.completedFileName.textContent = hasFile ? completedStatus.fileName : "todo-completed.json";
   elements.completedPermissionBadge.textContent = granted ? "已授权" : permission || "未授权";
   elements.completedPermissionBadge.dataset.state = granted ? "granted" : "pending";
-  elements.completedFileStatus.textContent = detail || (completedStatus?.fileName ? "已绑定完成记录文件" : "未绑定完成记录文件");
+  elements.completedFileStatus.textContent = fileStatusReadError || detail || (hasFile ? "已绑定完成记录文件" : "请先选择或新建 JSON 文件。");
   if (completedCacheError) elements.completedFileStatus.textContent += " · " + completedCacheError;
 }
 

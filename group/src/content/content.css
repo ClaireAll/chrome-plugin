@@ -159,11 +159,11 @@
 
 #group-extension-root .group-panel {
   position: absolute;
-  top: calc(var(--group-ball-size) + 12px);
-  right: 0;
+  right: max(0px, calc(8px - var(--group-edge-offset)));
   width: min(400px, calc(100vw - 40px));
-  max-height: min(620px, calc(100vh - 88px));
+  max-width: calc(100vw - max(8px, var(--group-edge-offset)) - 8px);
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   padding: 12px;
   border: 1px solid var(--group-border);
@@ -200,7 +200,7 @@
 
 #group-extension-root .group-shell[data-side="left"] .group-panel {
   right: auto;
-  left: 0;
+  left: max(0px, calc(8px - var(--group-edge-offset)));
 }
 
 #group-extension-root .group-save-view {

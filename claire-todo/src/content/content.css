@@ -211,10 +211,11 @@
   flex-direction: column;
   width: 380px;
   width: min(380px, calc(100vw - 24px));
+  max-width: calc(100% - 24px);
   height: auto;
   max-height: 560px;
   max-height: min(560px, calc(100vh - 24px));
-  overflow: hidden;
+  overflow: auto;
   border: 1px solid var(--todo-soft-border);
   border-radius: 14px;
   background: var(--todo-surface);
@@ -300,7 +301,7 @@
 
 #todo-extension-root .todo-create-form {
   box-sizing: border-box;
-  display: grid;
+  display: grid !important; /* WeChat articles hide all forms with an important rule. */
   flex-shrink: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
@@ -351,7 +352,7 @@
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
-  padding: 0;
+  padding: 1px 0 0;
   border: 0;
   background: transparent;
   color: var(--todo-ink);
@@ -434,7 +435,7 @@
 
 #todo-extension-root .todo-list {
   box-sizing: border-box;
-  min-height: 0;
+  min-height: 80px;
   flex: 1 1 auto;
   padding: 12px 16px 14px;
   overflow: auto;
@@ -628,7 +629,97 @@
   background: color-mix(in srgb, var(--todo-ball-theme) 10%, #ffffff 90%);
   color: var(--todo-ball-theme);
   font: 800 12px/1 Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#todo-extension-root .todo-item--timer-finished .todo-item-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+#todo-extension-root .todo-item-actions .todo-countdown-repeat {
+  width: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--todo-cobalt);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#todo-extension-root .todo-timer-editor {
+  display: grid;
+  gap: 7px;
+  margin: 0 10px 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+#todo-extension-root .todo-timer-editor-row,
+#todo-extension-root .todo-timer-modes,
+#todo-extension-root .todo-timer-durations,
+#todo-extension-root .todo-timer-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+#todo-extension-root .todo-timer-editor-row {
+  justify-content: space-between;
+}
+
+#todo-extension-root .todo-timer-editor button,
+#todo-extension-root .todo-countdown-minutes {
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 1px solid var(--todo-divider);
+  border-radius: 5px;
+  background: var(--todo-surface);
+  color: #334155;
+  font: 12px/1.35 Arial, sans-serif;
+}
+
+#todo-extension-root .todo-timer-editor button {
+  cursor: pointer;
+}
+
+#todo-extension-root .todo-timer-editor button[aria-pressed="true"] {
+  border-color: #bfdbfe;
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+#todo-extension-root .todo-timer-editor .todo-timer-start {
+  border-color: var(--todo-cobalt);
+  background: var(--todo-cobalt);
+  color: #fff;
+}
+
+#todo-extension-root .todo-timer-editor .todo-timer-start:disabled {
+  border-color: var(--todo-divider);
+  background: #e2e8f0;
+  color: #475569;
+  cursor: default;
+}
+
+#todo-extension-root .todo-timer-custom {
+  color: #334155;
+  font: 12px/1.35 Arial, sans-serif;
+}
+
+#todo-extension-root .todo-countdown-minutes {
+  width: 90px;
+  font-variant-numeric: tabular-nums;
+}
+
+#todo-extension-root .todo-timer-editor :focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 1px;
 }
 
 #todo-extension-root .todo-action-reminder-label {

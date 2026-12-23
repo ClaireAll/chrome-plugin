@@ -536,7 +536,6 @@ button.group-icon-preview {
 }
 
 .move-menu-wrap {
-  position: relative;
   display: inline-flex;
 }
 
@@ -577,10 +576,24 @@ button.group-icon-preview {
   color: #fff;
 }
 
+.move-menu-wrap:has(> .move-picker-popover) > button {
+  anchor-name: --move-menu-trigger;
+}
+
 .move-picker-popover {
-  right: 0;
-  left: auto;
+  position: fixed;
+  inset: auto;
+  position-anchor: --move-menu-trigger;
+  position-area: block-end span-inline-start;
+  position-try-order: most-height;
+  position-try-fallbacks: flip-block;
+  position-visibility: anchors-visible;
   width: 220px;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 16px);
+  margin: 8px 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .move-option {

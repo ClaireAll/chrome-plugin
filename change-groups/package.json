@@ -44,6 +44,12 @@
         "category": "Change Groups"
       },
       {
+        "command": "changeGroups.deleteEmptyGroups",
+        "title": "删除所有空分组",
+        "category": "Change Groups",
+        "icon": "$(trash)"
+      },
+      {
         "command": "changeGroups.assignHunk",
         "title": "移动到分组…",
         "category": "Change Groups"
@@ -85,6 +91,11 @@
           "command": "changeGroups.refresh",
           "when": "view == changeGroups.view",
           "group": "navigation@2"
+        },
+        {
+          "command": "changeGroups.deleteEmptyGroups",
+          "when": "view == changeGroups.view",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [

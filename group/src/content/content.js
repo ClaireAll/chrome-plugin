@@ -127,6 +127,12 @@
   searchInput.addEventListener("keydown", handleSearchKeydown);
   pageInput.addEventListener("keydown", handleInputKeydown);
   document.addEventListener("pointerdown", handleDocumentPointerDown);
+  window.addEventListener("resize", () => {
+    applySavedPosition(state.settings.ballPosition);
+    updatePanelPosition();
+  });
+  const panelContentObserver = new ResizeObserver(updatePanelPosition);
+  for (const view of [setupView, saveView, preview]) panelContentObserver.observe(view);
   globalThis.chrome?.runtime?.onMessage?.addListener((message) => {
     if (message?.type === MESSAGE_TYPES.DATA_UPDATED) {
       runSafely(refreshState(false));
@@ -149,6 +155,7 @@
     shell.classList.remove("group-edge-hidden");
 
     if (open) {
+      updatePanelPosition();
       await refreshState(true);
     } else {
       addPopover.hidden = true;
@@ -156,6 +163,23 @@
         shell.classList.add("group-edge-hidden");
       }
     }
+  }
+
+  function updatePanelPosition() {
+    if (panel.hidden) return;
+
+    const gap = 12;
+    const viewportMargin = 8;
+    const { top } = shell.getBoundingClientRect();
+    const belowOffset = ball.offsetHeight + gap;
+    const spaceBelow = window.innerHeight - top - belowOffset - viewportMargin;
+    const spaceAbove = top - gap - viewportMargin;
+    const desiredHeight = Math.min(620, panel.scrollHeight + panel.offsetHeight - panel.clientHeight);
+    const openAbove = desiredHeight > spaceBelow && spaceAbove > spaceBelow;
+
+    panel.style.top = openAbove ? "auto" : `${belowOffset}px`;
+    panel.style.bottom = openAbove ? `calc(100% + ${gap}px)` : "auto";
+    panel.style.maxHeight = `${Math.max(0, Math.min(620, openAbove ? spaceAbove : spaceBelow))}px`;
   }
 
   async function refreshState(includeDraft) {
@@ -189,6 +213,7 @@
     renderGroupButtons();
     renderQuickAccess();
     renderTree();
+    updatePanelPosition();
   }
 
   function applySettings() {
@@ -850,6 +875,7 @@
     ball.releasePointerCapture(event.pointerId);
     ball.removeEventListener("pointermove", drag);
     const position = snapToEdge();
+    updatePanelPosition();
     runSafely(saveBallPosition(position));
   }
 

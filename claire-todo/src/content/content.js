@@ -25,6 +25,7 @@
   const TOAST_MAX_WIDTH = 300;
   const TOAST_FALLBACK_HEIGHT = 44;
   const TOAST_GAP = 8;
+  const INVALID_CONTEXT_ERROR = "Extension context invalidated.";
   const COMPLETION_CATS = ["cream-orange", "misty-blue", "peach-calico"];
   const COMPLETION_PRAISES = [
     "这件事搞定啦，辛苦你了。",
@@ -134,6 +135,7 @@
     isOpen: false,
     activeColorId: "",
     activeReminderId: "",
+    timerDraft: null,
     draggedTodoId: "",
     reorderOperations: [],
     ballDrag: null,
@@ -239,6 +241,7 @@
   createLinkInput.addEventListener("input", renderCreatePreview);
   document.addEventListener("pointerdown", handleDocumentPointerDown, true);
   list.addEventListener("click", handleListClick);
+  list.addEventListener("input", handleListInput);
   list.addEventListener("change", handleListChange);
   list.addEventListener("keydown", handleListKeydown);
   list.addEventListener("blur", handleListBlur, true);
@@ -281,7 +284,13 @@
     state.isOpen = open;
     panel.hidden = !open;
     shell.classList.toggle("todo-open", open);
-    if (!open) hideEncouragement();
+    if (!open) {
+      if (state.timerDraft) {
+        state.timerDraft = null;
+        renderList();
+      }
+      hideEncouragement();
+    }
     if (open) {
       positionPanel();
       await refreshState();
@@ -317,11 +326,15 @@
   }
 
   function renderList() {
+    if (state.timerDraft && !state.items.some((item) => item.id === state.timerDraft.id)) state.timerDraft = null;
     if (!state.items.length) {
       list.innerHTML = `<div class="todo-empty">No unfinished todos</div>`;
       return;
     }
     const editing = document.activeElement?.closest?.(".todo-text");
+    const timerControl = document.activeElement?.closest?.(".todo-timer-editor") ? document.activeElement : null;
+    const activeEditorId = timerControl ? state.timerDraft?.id : "";
+    const timerButtonId = document.activeElement?.closest?.(".todo-action-timer")?.dataset.todoId;
     const editingRow = editing && list.contains(editing) ? editing.closest(".todo-item") : null;
     const scrollTop = list.scrollTop;
     const markup = state.items.map((item) => {
@@ -332,11 +345,12 @@
       const reminderClass = item.reminderAt ? " todo-action-reminder--set" : "";
       const reminderAria = item.reminderAt ? `修改提醒：${reminderLabel}` : "设置提醒";
       const timerState = getTimerState(item);
+      const timerEditor = state.timerDraft?.id === item.id && (timerState === "idle" || timerState === "finished");
       const timerClass = timerState === "idle" ? "" : ` todo-item--timer-${timerState}`;
       const timerButtonClass = `todo-action-timer todo-action-timer--${timerState}`;
-      const timerAria = timerActionLabel(timerState);
+      const timerAria = timerState === "idle" || timerState === "finished" ? "设置计时" : timerActionLabel(timerState);
       const timerElapsed = timerState !== "idle"
-        ? `<span class="todo-timer-elapsed" data-todo-id="${escapeAttribute(item.id)}">${escapeHtml(formatTimerClock(getTimerElapsedMs(item)))}</span>`
+        ? `<span class="todo-timer-elapsed" data-todo-id="${escapeAttribute(item.id)}">${formatTodoTimer(item)}</span>`
         : "";
       const timerIcon = timerState === "running" ? "pause" : timerState === "paused" ? "play" : "alarm-clock";
       return `
@@ -351,14 +365,16 @@
               ${todoMeta}
               </div>
               <div class="todo-item-actions">
-                <button class="${timerButtonClass}" type="button" data-todo-id="${escapeAttribute(item.id)}" title="${escapeAttribute(timerAria)}" aria-label="${escapeAttribute(timerAria)}">${iconMarkup(timerIcon)}</button>
+                <button class="${timerButtonClass}" type="button" data-todo-id="${escapeAttribute(item.id)}" title="${escapeAttribute(timerAria)}" aria-label="${escapeAttribute(timerAria)}"${timerState === "idle" || timerState === "finished" ? ` aria-expanded="${Boolean(timerEditor)}"` : ""}${timerEditor ? ` aria-controls="todo-timer-editor-${escapeAttribute(item.id)}"` : ""}>${iconMarkup(timerIcon)}</button>
                 ${timerElapsed}
+                ${timerState === "finished" ? `<button class="todo-countdown-repeat" type="button" data-todo-id="${escapeAttribute(item.id)}">再来一轮</button>` : ""}
                 <button class="todo-action-reminder${reminderClass}" type="button" data-todo-id="${escapeAttribute(item.id)}" title="${escapeAttribute(reminderAria)}" aria-label="${escapeAttribute(reminderAria)}">${iconMarkup("bell")}</button>
                 <button class="todo-action-complete" type="button" data-todo-id="${escapeAttribute(item.id)}" title="完成" aria-label="完成">${iconMarkup("check-circle")}</button>
                 <button class="todo-action-delete" type="button" data-todo-id="${escapeAttribute(item.id)}" title="删除" aria-label="删除">${iconMarkup("trash-2")}</button>
               </div>
             </div>
           </div>
+          ${timerEditor ? renderTimerEditor() : ""}
           ${colorPalette}
           ${reminder}
         </article>
@@ -366,6 +382,16 @@
     }).join("");
     if (!editingRow || !state.items.some((item) => item.id === editing.dataset.todoId)) {
       list.innerHTML = markup;
+      list.scrollTop = scrollTop;
+      if (activeEditorId && timerControl && state.timerDraft?.id === activeEditorId) {
+        const { timerMode, timerChoice } = timerControl.dataset;
+        const selector = timerMode ? `[data-timer-mode="${timerMode}"]`
+          : timerChoice ? `[data-timer-choice="${timerChoice}"]`
+            : timerControl.matches("input") ? ".todo-countdown-minutes" : ".todo-timer-start";
+        list.querySelector(selector)?.focus({ preventScroll: true });
+      } else if (timerButtonId) {
+        focusTimerButton(timerButtonId);
+      }
       return;
     }
 
@@ -378,8 +404,9 @@
     editingRow.style.cssText = updatedRow.style.cssText;
     editingRow.dataset.timerState = updatedRow.dataset.timerState;
     editingRow.querySelector(".todo-item-footer").replaceWith(updatedRow.querySelector(".todo-item-footer"));
-    for (const popover of editingRow.querySelectorAll(":scope > .todo-color-palette, :scope > .todo-reminder-popover")) popover.remove();
-    for (const popover of updatedRow.querySelectorAll(":scope > .todo-color-palette, :scope > .todo-reminder-popover")) editingRow.append(popover);
+    const ancillaryControls = ":scope > .todo-timer-editor, :scope > .todo-color-palette, :scope > .todo-reminder-popover";
+    for (const control of editingRow.querySelectorAll(ancillaryControls)) control.remove();
+    for (const control of updatedRow.querySelectorAll(ancillaryControls)) editingRow.append(control);
     for (const child of [...list.children]) if (child !== editingRow) child.remove();
     let beforeEditor = true;
     for (const row of rows) {
@@ -392,6 +419,28 @@
       }
     }
     list.scrollTop = scrollTop;
+  }
+
+  function renderTimerEditor() {
+    const { id, mode, choice, minutes } = state.timerDraft;
+    const options = [["10", "10 分钟"], ["30", "30 分钟"], ["custom", "自定义"]];
+    return `
+      <div id="todo-timer-editor-${escapeAttribute(id)}" class="todo-timer-editor" role="group" aria-label="计时设置">
+        <div class="todo-timer-editor-row">
+          <div class="todo-timer-modes" role="group" aria-label="计时方式">
+            <button type="button" data-timer-mode="elapsed" aria-pressed="${mode === "elapsed"}">正计时</button>
+            <button type="button" data-timer-mode="countdown" aria-pressed="${mode === "countdown"}">倒计时</button>
+          </div>
+          <button type="button" class="todo-timer-start"${mode === "countdown" && !choice ? " disabled" : ""}>开始</button>
+        </div>
+        ${mode === "countdown" ? `
+          <div class="todo-timer-durations" role="group" aria-label="倒计时时长">
+            ${options.map(([value, label]) => `<button type="button" data-timer-choice="${value}" aria-pressed="${choice === value}">${label}</button>`).join("")}
+          </div>
+          ${choice === "custom" ? `<label class="todo-timer-custom"><input class="todo-countdown-minutes" type="number" min="1" step="1" required aria-label="自定义分钟数" value="${escapeAttribute(minutes)}" />分钟</label>` : ""}
+        ` : ""}
+      </div>
+    `;
   }
 
   // 渲染任务第一行标题，有链接时生成新标签页打开的标题链接。
@@ -562,11 +611,17 @@
   }
 
   // 切换指定任务的计时状态。
-  async function toggleTodoTimer(todoId) {
-    applyItemsResponse(await sendMessage({
+  async function toggleTodoTimer(todoId, countdownDurationMs) {
+    const response = await sendMessage({
       type: MESSAGE_TYPES.TOGGLE_TODO_TIMER,
-      payload: { id: todoId, now: new Date().toISOString() }
-    }), "Unable to toggle timer");
+      payload: { id: todoId, now: new Date().toISOString(), ...(countdownDurationMs === undefined ? {} : { countdownDurationMs }) }
+    });
+    const restoreTrigger = response?.ok && (state.timerDraft?.id === todoId
+      && document.activeElement?.closest?.(".todo-timer-editor")
+      || document.activeElement?.closest?.(".todo-countdown-repeat")?.dataset.todoId === todoId);
+    if (response?.ok && state.timerDraft?.id === todoId) state.timerDraft = null;
+    applyItemsResponse(response, "Unable to toggle timer");
+    if (restoreTrigger) focusTimerButton(todoId);
   }
 
   // 切换悬浮球当前关注任务的计时状态。
@@ -634,14 +689,15 @@
   function positionEncouragement() {
     if (encouragement.hidden) return;
     let rect = panel.getBoundingClientRect();
+    const viewportWidth = getViewportWidth();
     const gap = 16;
     const margin = PANEL_VIEWPORT_MARGIN;
     const leftSpace = Math.max(0, rect.left - margin - gap);
-    const rightSpace = Math.max(0, window.innerWidth - rect.right - margin - gap);
+    const rightSpace = Math.max(0, viewportWidth - rect.right - margin - gap);
     const beside = Math.max(leftSpace, rightSpace) >= 160;
     const width = Math.max(0, beside
       ? Math.min(240, Math.max(leftSpace, rightSpace))
-      : Math.min(360, window.innerWidth - margin * 2));
+      : Math.min(360, viewportWidth - margin * 2));
     encouragement.classList.toggle("todo-encouragement--compact", !beside);
     encouragement.style.width = `${width}px`;
     const { height } = encouragement.getBoundingClientRect();
@@ -662,7 +718,7 @@
         ? rect.bottom + gap
         : rect.top - height - gap;
     }
-    encouragement.style.left = `${clamp(left, margin, Math.max(margin, window.innerWidth - width - margin))}px`;
+    encouragement.style.left = `${clamp(left, margin, Math.max(margin, viewportWidth - width - margin))}px`;
     encouragement.style.top = `${clamp(top, margin, Math.max(margin, window.innerHeight - height - margin))}px`;
   }
 
@@ -714,7 +770,46 @@
     const colorChoice = event.target.closest?.(".todo-color-choice");
     if (colorChoice && list.contains(colorChoice)) return runSafely(updateColor(colorChoice.dataset.todoId, colorChoice.dataset.color));
     const timerButton = event.target.closest?.(".todo-action-timer");
-    if (timerButton && list.contains(timerButton)) return runSafely(toggleTodoTimer(timerButton.dataset.todoId));
+    if (timerButton && list.contains(timerButton)) {
+      const id = timerButton.dataset.todoId;
+      const item = state.items.find((todo) => todo.id === id);
+      const timerState = getTimerState(item);
+      if (timerState === "running" || timerState === "paused") return runSafely(toggleTodoTimer(id));
+      const minutes = (item?.countdownDurationMs || 0) / 60000;
+      const restoreTrigger = timerButton === document.activeElement;
+      state.timerDraft = state.timerDraft?.id === id ? null : {
+        id, mode: minutes ? "countdown" : "elapsed",
+        choice: minutes === 10 || minutes === 30 ? String(minutes) : minutes ? "custom" : "",
+        minutes: minutes ? String(minutes) : ""
+      };
+      state.activeColorId = "";
+      state.activeReminderId = "";
+      renderList();
+      if (state.timerDraft) {
+        list.querySelector(".todo-timer-modes [aria-pressed='true']")?.focus();
+      } else if (restoreTrigger) {
+        focusTimerButton(id);
+      }
+      return;
+    }
+    const editorButton = event.target.closest?.("[data-timer-mode], [data-timer-choice], .todo-timer-start");
+    if (editorButton && list.contains(editorButton) && state.timerDraft) {
+      if (editorButton.classList.contains("todo-timer-start")) return startDraftTimer();
+      const { timerMode, timerChoice } = editorButton.dataset;
+      if (timerMode) state.timerDraft.mode = timerMode;
+      else state.timerDraft.choice = timerChoice;
+      renderList();
+      const selector = timerMode ? `[data-timer-mode="${timerMode}"]`
+        : timerChoice === "custom" ? ".todo-countdown-minutes" : `[data-timer-choice="${timerChoice}"]`;
+      list.querySelector(selector)?.focus();
+      return;
+    }
+    const repeatButton = event.target.closest?.(".todo-countdown-repeat");
+    if (repeatButton && list.contains(repeatButton)) {
+      const item = state.items.find((todo) => todo.id === repeatButton.dataset.todoId);
+      if (item?.timerState === "finished") return runSafely(toggleTodoTimer(item.id, item.countdownDurationMs));
+      return;
+    }
     const reminderButton = event.target.closest?.(".todo-action-reminder");
     if (reminderButton && list.contains(reminderButton)) {
       state.activeReminderId = state.activeReminderId === reminderButton.dataset.todoId ? "" : reminderButton.dataset.todoId;
@@ -730,12 +825,43 @@
     if (deleteButton && list.contains(deleteButton)) runSafely(deleteTodo(deleteButton.dataset.todoId));
   }
 
+  function handleListInput(event) {
+    if (state.timerDraft && event.target.matches?.(".todo-countdown-minutes")) {
+      state.timerDraft.minutes = event.target.value;
+    }
+  }
+
+  function startDraftTimer() {
+    const { id, mode, choice } = state.timerDraft;
+    if (mode === "elapsed") return runSafely(toggleTodoTimer(id, 0));
+    if (!choice) return;
+    const input = choice === "custom" ? list.querySelector(".todo-countdown-minutes") : null;
+    if (input && !input.reportValidity()) return;
+    runSafely(toggleTodoTimer(id, Number(input ? input.value : choice) * 60000));
+  }
+
+  function focusTimerButton(id) {
+    list.querySelector(`.todo-action-timer[data-todo-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }
+
   function handleListChange(event) {
     const reminderInput = event.target.closest?.(".todo-reminder-input");
     if (reminderInput && list.contains(reminderInput)) runSafely(updateReminder(reminderInput.dataset.todoId, reminderInput.value));
   }
 
   function handleListKeydown(event) {
+    if (event.key === "Escape" && state.timerDraft && event.target.closest?.(".todo-timer-editor")) {
+      const { id } = state.timerDraft;
+      state.timerDraft = null;
+      renderList();
+      focusTimerButton(id);
+      return;
+    }
+    if (event.key === "Enter" && !event.isComposing && state.timerDraft && event.target.matches?.(".todo-countdown-minutes")) {
+      event.preventDefault();
+      startDraftTimer();
+      return;
+    }
     const text = event.target.closest?.(".todo-text");
     if (text && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
@@ -899,8 +1025,9 @@
   function positionPanel() {
     panel.style.maxHeight = "";
     const ballRect = shell.getBoundingClientRect();
-    const { width: panelWidth, height: panelHeight } = getEffectivePanelDimensions();
-    const maxLeft = Math.max(PANEL_VIEWPORT_MARGIN, window.innerWidth - panelWidth - PANEL_VIEWPORT_MARGIN);
+    const viewportWidth = getViewportWidth();
+    const { width: panelWidth, height: panelHeight } = getEffectivePanelDimensions(viewportWidth);
+    const maxLeft = Math.max(PANEL_VIEWPORT_MARGIN, viewportWidth - panelWidth - PANEL_VIEWPORT_MARGIN);
     const maxTop = Math.max(PANEL_VIEWPORT_MARGIN, window.innerHeight - panelHeight - PANEL_VIEWPORT_MARGIN);
     const ballRight = Number.isFinite(ballRect.right) ? ballRect.right : ballRect.left + ballRect.width;
     const ballBottom = Number.isFinite(ballRect.bottom) ? ballRect.bottom : ballRect.top + ballRect.height;
@@ -918,12 +1045,17 @@
     positionEncouragement();
   }
 
-  function getEffectivePanelDimensions() {
+  function getViewportWidth() {
+    const viewport = document.compatMode === "BackCompat" ? document.body : document.documentElement;
+    return viewport.clientWidth ?? window.innerWidth;
+  }
+
+  function getEffectivePanelDimensions(viewportWidth) {
     const maxHeight = Math.max(0, Math.min(PANEL_HEIGHT, window.innerHeight - PANEL_VIEWPORT_MARGIN * 2));
     const rect = panel.getBoundingClientRect();
     const measuredHeight = Number.isFinite(rect.height) && rect.height > 0 ? rect.height : maxHeight;
     return {
-      width: Math.max(0, Math.min(PANEL_WIDTH, window.innerWidth - PANEL_VIEWPORT_MARGIN * 2)),
+      width: Math.max(0, Math.min(PANEL_WIDTH, viewportWidth - PANEL_VIEWPORT_MARGIN * 2)),
       height: Math.max(0, Math.min(measuredHeight, maxHeight))
     };
   }
@@ -946,7 +1078,7 @@
 
   function resolveBallPosition(position, rect) {
     if (!position || typeof position !== "object") return null;
-    const maxLeft = Math.max(0, window.innerWidth - rect.width);
+    const maxLeft = Math.max(0, getViewportWidth() - rect.width);
     const maxTop = Math.max(0, window.innerHeight - rect.height);
     const savedSide = position.side === "left" || position.side === "right" ? position.side : null;
     const rawLeftRatio = Number(position.leftRatio);
@@ -988,12 +1120,12 @@
 
   function getEdgeSide(side, left, rect) {
     if (side === "left" || side === "right") return side;
-    const maxLeft = Math.max(0, window.innerWidth - rect.width);
+    const maxLeft = Math.max(0, getViewportWidth() - rect.width);
     return clamp(left, 0, maxLeft) < maxLeft / 2 ? "left" : "right";
   }
 
   function getEdgeLeft(side, rect) {
-    const maxLeft = Math.max(0, window.innerWidth - rect.width);
+    const maxLeft = Math.max(0, getViewportWidth() - rect.width);
     return side === "right" ? maxLeft : 0;
   }
 
@@ -1025,10 +1157,12 @@
 
     const progress = createTimerProgress(focusedTimer);
     const isRunning = runningCount > 0;
-    const label = isRunning ? "暂停全部计时" : "继续全部计时";
+    const label = focusedTimer.countdownDurationMs
+      ? isRunning ? "暂停倒计时" : "继续倒计时"
+      : isRunning ? "暂停全部计时" : activeTimers.some((item) => item.countdownDurationMs) ? "继续正计时" : "继续全部计时";
     const timerTitle = getTodoDisplayTitle(focusedTimer);
     const timerTitlePrefix = getTimerState(focusedTimer) === "running" ? "正在进行" : "已暂停";
-    const timerText = formatBallTimerClock(getTimerElapsedMs(focusedTimer));
+    const timerText = formatTodoTimer(focusedTimer, true);
     ball.dataset.timerCount = String(activeTimers.length);
     ball.title = `${timerTitlePrefix}：${timerTitle}`;
     ball.style.setProperty("--todo-ball-progress", `${progress.degrees}deg`);
@@ -1065,7 +1199,7 @@
     renderBallTimer();
     for (const timerText of list.querySelectorAll?.(".todo-timer-elapsed") || []) {
       const item = state.items.find((todo) => todo.id === timerText.dataset.todoId);
-      if (item?.timerState === "running") timerText.textContent = formatTimerClock(getTimerElapsedMs(item));
+      if (item?.timerState === "running") timerText.textContent = formatTodoTimer(item);
     }
   }
 
@@ -1087,7 +1221,7 @@
   // 获取所有已开始计时的任务，并按首次开始时间排序供浮球展示。
   function getActiveTimerItems() {
     return state.items
-      .filter((item) => getTimerState(item) !== "idle")
+      .filter((item) => item.timerState === "running" || item.timerState === "paused")
       .slice()
       .sort((first, second) => timerFocusTime(first) - timerFocusTime(second));
   }
@@ -1096,7 +1230,9 @@
   function createTimerProgress(item) {
     const elapsedMs = getTimerElapsedMs(item);
     const cycleElapsed = elapsedMs % TIMER_PROGRESS_CYCLE_MS;
-    const cycleProgress = elapsedMs > 0 && cycleElapsed === 0 ? 1 : cycleElapsed / TIMER_PROGRESS_CYCLE_MS;
+    const cycleProgress = item.countdownDurationMs
+      ? 1 - getCountdownRemainingMs(item, elapsedMs) / item.countdownDurationMs
+      : elapsedMs > 0 && cycleElapsed === 0 ? 1 : cycleElapsed / TIMER_PROGRESS_CYCLE_MS;
     const themeColor = normalizeHexColor(state.settings.ballThemeColor) || "#2563eb";
     return {
       degrees: Math.round(cycleProgress * 360),
@@ -1139,7 +1275,20 @@
 
   // 获取任务的计时展示状态。
   function getTimerState(item) {
-    return item?.timerState === "running" || item?.timerState === "paused" ? item.timerState : "idle";
+    return item?.timerState || "idle";
+  }
+
+  function getCountdownRemainingMs(item, elapsedMs) {
+    return Math.max(0, item.countdownStartElapsedMs + item.countdownDurationMs - elapsedMs);
+  }
+
+  function formatTodoTimer(item, compact = false) {
+    const elapsedMs = getTimerElapsedMs(item);
+    const format = compact ? formatBallTimerClock : formatTimerClock;
+    if (!item.countdownDurationMs) return format(elapsedMs);
+    const remaining = getCountdownRemainingMs(item, elapsedMs);
+    const text = format(Math.ceil(remaining / 1000) * 1000);
+    return text.length === 4 && text.includes(":") ? `0${text}` : text;
   }
 
   // 计算任务在当前时刻的累计计时时长。
@@ -1206,7 +1355,9 @@
 
   function showToast(message) {
     toast.innerHTML = "";
-    toast.textContent = String(message || "Operation failed");
+    toast.textContent = message === INVALID_CONTEXT_ERROR
+      ? "待办扩展连接已失效，请刷新当前网页后重试。"
+      : String(message || "Operation failed");
     toast.classList.toggle("todo-toast--reminder", false);
     toast.hidden = false;
     positionToast();
@@ -1218,7 +1369,7 @@
     const text = String(payload?.text || "待办事项").trim() || "待办事项";
     toast.textContent = "";
     toast.innerHTML = `
-      <span class="todo-toast-message">${escapeHtml(`提醒：${text}`)}</span>
+      <span class="todo-toast-message">${escapeHtml(`${payload?.countdown ? "倒计时结束" : "提醒"}：${text}`)}</span>
       <button class="todo-toast-ack" type="button">我知道了</button>
     `;
     toast.classList.toggle("todo-toast--reminder", true);
@@ -1256,6 +1407,9 @@
   }
 
   function sendMessage(message) {
+    if (!globalThis.chrome?.runtime?.sendMessage) {
+      return Promise.reject(new Error(INVALID_CONTEXT_ERROR));
+    }
     return new Promise((resolve) => chrome.runtime.sendMessage(message, (response) => {
       const error = chrome.runtime.lastError;
       resolve(error ? { ok: false, message: error.message } : response);

@@ -2,6 +2,8 @@ import {
   addTodoItem,
   clearTodoReminder,
   deleteTodoItem,
+  finishDueTodoCountdowns,
+  getTodoCountdownDeadline,
   getTodoTimerElapsedMs,
   markTodoReminded,
   pauseRunningTodoTimers,
@@ -20,6 +22,8 @@ import { loadTodoItems, loadTodoState, saveSettings, saveTodoItems } from "../sh
 import { SETTINGS_CONFLICT_MESSAGE } from "../shared/settings.js";
 
 const RECURRING_ALARM_PREFIX = "todo-recurring:";
+const COUNTDOWN_ALARM_PREFIX = "todo-countdown:";
+const COUNTDOWN_SESSION_KEY = "todoCountdownSession";
 
 let completedStoreOverride = null;
 let mutationQueue = Promise.resolve();
@@ -49,7 +53,7 @@ if (globalThis.chrome?.notifications?.onClicked) {
 
 if (globalThis.chrome?.runtime?.onStartup) {
   chrome.runtime.onStartup.addListener(() => {
-    pauseRunningTimersOnStartup().catch(() => {});
+    enqueueMutation(pauseRunningTimersOnStartup).catch(() => {});
     scheduleRecurringTasks().catch(() => {});
   });
 }
@@ -83,8 +87,7 @@ async function handleMessageNow(message = {}, sender) {
   switch (message.type) {
     case MESSAGE_TYPES.GET_STATE: {
       if (!completedSyncInitialized) requestCompletedSync();
-      const state = await loadTodoState();
-      return success({ ...state, completedStatus: await completedStore().getCompletedStatus() });
+      return success(await loadTodoState());
     }
     case MESSAGE_TYPES.ADD_TODO:
       return saveItems(addTodoItem(await loadTodoItems(), payload.text, await loadSettingsForTodo()));
@@ -136,6 +139,20 @@ export async function handleAlarm(alarm, handledAt = new Date().toISOString()) {
 }
 
 async function handleAlarmNow(alarm, handledAt) {
+  if (alarm?.name?.startsWith(COUNTDOWN_ALARM_PREFIX)) {
+    const items = await loadTodoItems();
+    const id = alarm.name.slice(COUNTDOWN_ALARM_PREFIX.length);
+    const deadline = getTodoCountdownDeadline(items.find((item) => item.id === id));
+    if (deadline && deadline === alarm.scheduledTime && Date.parse(handledAt) >= deadline) {
+      // Restored alarms can fire before onStartup gets a chance to pause timers.
+      const session = await chrome.storage.session.get(COUNTDOWN_SESSION_KEY);
+      const next = session[COUNTDOWN_SESSION_KEY]
+        ? finishDueTodoCountdowns(items, handledAt)
+        : pauseRunningTodoTimers(items, handledAt, { useLastTick: true });
+      await saveTimerChanges(items, next);
+    }
+    return;
+  }
   const recurringTaskId = recurringTaskIdFromAlarmName(alarm?.name);
   if (recurringTaskId) return handleRecurringTaskAlarm(recurringTaskId, alarm, handledAt);
 
@@ -152,23 +169,27 @@ async function handleAlarmNow(alarm, handledAt) {
   }
   if (!isReminderOnTime(item.reminderAt, handledAt)) return;
 
-  await notifyOpenPages(item);
-  await chrome.notifications.create(alarm.name, {
-    type: "basic",
-    iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
-    title: "Todo reminder",
-    message: item.text
-  });
+  await notifyTodo(item, alarm.name);
   await saveTodoItems(markTodoReminded(items, id, handledAt));
 }
 
-async function notifyOpenPages(item) {
+async function notifyTodo(item, name, countdown = false) {
+  await notifyOpenPages(item, countdown);
+  await chrome.notifications.create(name, {
+    type: "basic",
+    iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+    title: countdown ? "倒计时结束" : "Todo reminder",
+    message: item.text
+  });
+}
+
+async function notifyOpenPages(item, countdown) {
   if (!chrome.tabs?.query || !chrome.tabs?.sendMessage) return;
   try {
     const tabs = await chrome.tabs.query({});
     const message = {
       type: MESSAGE_TYPES.REMINDER_DUE,
-      payload: { id: item.id, text: item.text, reminderAt: item.reminderAt }
+      payload: { id: item.id, text: item.text, reminderAt: item.reminderAt, ...(countdown ? { countdown } : {}) }
     };
     await Promise.allSettled((Array.isArray(tabs) ? tabs : [])
       .filter((tab) => Number.isInteger(tab.id))
@@ -219,29 +240,72 @@ async function clearReminder(id) {
 
 // 切换指定待办的计时状态，并持久化最新列表。
 async function toggleTimer(payload) {
-  return saveItems(toggleTodoTimer(await loadTodoItems(), payload.id, payload.now));
+  const { id, countdownDurationMs } = payload;
+  const now = payload.now || new Date().toISOString();
+  if (countdownDurationMs !== undefined && (!Number.isSafeInteger(countdownDurationMs)
+    || countdownDurationMs < 0 || countdownDurationMs % 60000 !== 0
+    || !Number.isFinite(new Date(Date.parse(now) + countdownDurationMs).getTime()))) {
+    return failure("invalid_countdown", "请输入有效的分钟数。");
+  }
+  const items = await loadTodoItems();
+  const settled = finishDueTodoCountdowns(items, now);
+  const justFinished = settled.some((item, index) => item.id === id && item !== items[index]);
+  return saveTimerChanges(items, justFinished ? settled : toggleTodoTimer(settled, id, now, countdownDurationMs));
 }
 
 // 切换悬浮球当前关注的计时任务。
 async function toggleFocusedTimer(payload) {
-  return saveItems(toggleFocusedTodoTimer(await loadTodoItems(), payload.now));
+  const now = payload.now || new Date().toISOString();
+  const items = await loadTodoItems();
+  const settled = finishDueTodoCountdowns(items, now);
+  const justFinished = settled.some((item, index) => item !== items[index]);
+  return saveTimerChanges(items, justFinished ? settled : toggleFocusedTodoTimer(settled, now));
 }
 
 // 记录运行中计时器的最后心跳时间，避免浏览器重启后继续累加关闭时长。
 async function touchTimer(payload) {
-  return saveItems(touchRunningTodoTimer(await loadTodoItems(), payload.id, payload.now));
+  const now = payload.now || new Date().toISOString();
+  const items = await loadTodoItems();
+  return saveTimerChanges(items, touchRunningTodoTimer(finishDueTodoCountdowns(items, now), payload.id, now));
 }
 
 // 浏览器启动时把运行中的计时器恢复为暂停态。
 async function pauseRunningTimersOnStartup() {
   const items = await loadTodoItems();
   const pausedItems = pauseRunningTodoTimers(items, new Date().toISOString(), { useLastTick: true });
-  if (JSON.stringify(items) !== JSON.stringify(pausedItems)) await saveTodoItems(pausedItems);
+  if (items.some((item) => item.timerState === "running")) await saveTimerChanges(items, pausedItems);
+}
+
+async function saveTimerChanges(items, nextItems) {
+  const stopped = [];
+  for (const [index, item] of items.entries()) {
+    const next = nextItems[index];
+    const previousDeadline = getTodoCountdownDeadline(item);
+    const nextDeadline = getTodoCountdownDeadline(next);
+    if (previousDeadline === nextDeadline) continue;
+    const name = COUNTDOWN_ALARM_PREFIX + item.id;
+    if (nextDeadline) {
+      await chrome.storage.session.set({ [COUNTDOWN_SESSION_KEY]: true });
+      await chrome.alarms.create(name, { when: nextDeadline });
+    } else {
+      stopped.push({ name, next });
+    }
+  }
+  const result = await saveItems(nextItems);
+  for (const { name, next } of stopped) {
+    await chrome.alarms.clear(name);
+    if (next.timerState === "finished") await notifyTodo(next, name, true);
+  }
+  return result;
 }
 
 async function deleteTodo(id) {
-  const result = await saveItems(deleteTodoItem(await loadTodoItems(), id));
+  const items = await loadTodoItems();
+  const result = await saveItems(deleteTodoItem(items, id));
   await chrome.alarms.clear(alarmNameForTodo(id));
+  if (getTodoCountdownDeadline(items.find((item) => item.id === id))) {
+    await chrome.alarms.clear(COUNTDOWN_ALARM_PREFIX + id);
+  }
   return result;
 }
 
@@ -249,6 +313,11 @@ async function completeTodo(payload) {
   let items = await loadTodoItems();
   let item = items.find((todo) => todo.id === payload.id);
   if (!item) return failure("missing_todo", "Todo was not found");
+  const deadline = getTodoCountdownDeadline(item);
+  if (deadline && Date.parse(payload.completedAt) >= deadline) {
+    items = (await saveTimerChanges(items, finishDueTodoCountdowns(items, payload.completedAt))).items;
+    item = items.find((todo) => todo.id === payload.id);
+  }
 
   let receipt = completionReceiptFor(item, payload.completedAt);
   const recovery = await completePriorMatchingPendingCompletions(items, item.id, receipt);
@@ -396,6 +465,7 @@ async function completeTodoItem(items, item, receipt) {
   }
 
   await chrome.alarms.clear(alarmNameForTodo(item.id));
+  if (getTodoCountdownDeadline(item)) await chrome.alarms.clear(COUNTDOWN_ALARM_PREFIX + item.id);
   return saveItems(deleteTodoItem(receiptItems, item.id));
 }
 

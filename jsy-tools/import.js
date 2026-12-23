@@ -9,6 +9,40 @@
   let running = false;
   let enabled = false;
   const queue = [];
+  let toast, status, failures, dismissTimer;
+
+  function showStatus(message, { failure, complete } = {}) {
+    clearTimeout(dismissTimer);
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.style.cssText = "position:fixed;top:20px;left:20px;z-index:2147483647;max-width:min(420px,90vw);box-sizing:border-box;padding:12px 40px 12px 16px;border:1px solid var(--fd-color-border,#dce2ea);border-radius:8px;background:var(--fd-color-bg-elevated,white);color:var(--fd-color-text,#192538);box-shadow:0 4px 20px #14233b26;font:14px/1.5 system-ui;overflow-wrap:anywhere";
+      status = document.createElement("div");
+      status.setAttribute("role", "status");
+      failures = document.createElement("div");
+      failures.style.cssText = "max-height:30vh;overflow:auto;color:var(--fd-color-error,#c83e42)";
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "×";
+      close.setAttribute("aria-label", "关闭上传提示");
+      close.style.cssText = "position:absolute;right:8px;top:8px;width:24px;height:24px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:18px";
+      close.onclick = hideToast;
+      toast.append(status, failures, close);
+      document.body.append(toast);
+    }
+    status.textContent = message;
+    if (failure) {
+      const row = document.createElement("div");
+      row.textContent = failure;
+      failures.append(row);
+    }
+    if (complete && !failures.childElementCount) dismissTimer = setTimeout(hideToast, 3500);
+  }
+
+  function hideToast() {
+    clearTimeout(dismissTimer);
+    toast?.remove();
+    toast = null;
+  }
 
   function projectId() {
     const match = location.pathname.match(/^\/decision\/home\/project\/([^/]+)(?:\/|$)/);
@@ -101,6 +135,7 @@
     checkTarget(target);
     await upload(file, info.url);
 
+    if (enabled) showStatus(`正在解析并添加到项目：${file.name}${item.progress}`);
     const preview = await request(target, "reqGet", `conf/excel/data/preview/${encodeURIComponent(info.attachment.attach_id)}`, { params: { sheet: -1 } });
     const first = preview.data?.sheets?.[0];
     if (!first || !Number.isInteger(first.sheetNo) || typeof first.sheetName !== "string") throw new Error("文件没有可导入的首个工作表");
@@ -116,13 +151,14 @@
     if (!parsed?.baseAttach?.sheetId || !Array.isArray(parsed.fields)) throw new Error("首个工作表解析结果不完整");
 
     // 写请求不自动重试：断网时服务端可能已经写入，避免生成重复表。
+    const messagePushId = BI.UUID();
     item.saving = true;
     const saved = await request(target, "reqPost", "/datasource/excel/add/full", {
       data: {
         folderId: target.id, excelScope: 50,
         excelAddTables: [{
           tableBean: { ...table, excelFields: parsed.fields.filter(field => !field.excelSystemField).slice(2),
-            baseAttach: parsed.baseAttach, additionalAttach: parsed.additionalAttach || [], messagePushId: crypto.randomUUID() },
+            baseAttach: parsed.baseAttach, additionalAttach: parsed.additionalAttach || [], messagePushId },
           count: -1, replace: false, title: "",
         }],
       },
@@ -137,11 +173,22 @@
     });
     if (!added.data?.success?.[0]?.name || added.data.failed?.length) throw new Error("源表已保存，但加入项目失败");
     item.added = true;
+    // 根目录 parentId 为空，省略 next 即追加到末尾。name 是创建接口返回的分析表 ID。
+    let sortError;
+    try {
+      await request(target, "reqPost", `platform/assets/projects/${encodeURIComponent(target.id)}/files/sort`, {
+        baseUrl, data: { parentId: "", resources: [{ id: added.data.success[0].name, type: 4 }] },
+      });
+      item.sorted = true;
+    } catch (error) {
+      sortError = error;
+    }
     await Promise.all([
       client.invalidateQueries({ queryKey: ["useEditProject", target.id] }, { throwOnError: true }),
       client.invalidateQueries({ queryKey: ["useEditProjectInfo", target.id] }, { throwOnError: true }),
       client.invalidateQueries({ queryKey: ["project-excel-sources", target.id] }),
     ]);
+    if (sortError) throw sortError;
   }
 
   async function drainQueue() {
@@ -151,14 +198,25 @@
       while (queue.length) {
         const item = queue.shift();
         if (!enabled) continue;
+        showStatus(`正在上传：${item.file.name}${item.progress}`);
         try {
+          if (!item.file.size) throw new Error("文件为空");
           await importFile(item);
         } catch (error) {
           const detail = error?.errorMsg || error?.message || "请求失败，请检查登录状态、权限及网络";
-          const recovery = item.added ? "已加入项目，请手动刷新列表，勿重复拖入。" :
+          const recovery = item.added && !item.sorted ? "已添加到项目，末尾排序未确认，请刷新列表查看，勿重复拖入。" :
+            item.added ? "已加入项目，请手动刷新列表，勿重复拖入。" :
             item.saved ? "源表已保存，请在 Excel 管理中查看并添加，勿重复拖入。" :
             item.saving ? "保存结果待确认，请先检查 Excel 管理和项目列表，勿直接重复拖入。" : "";
           console.error("[jsy-tools]", item.file.name, detail, recovery);
+          if (enabled) showStatus("导入遇到问题", { failure: `${item.file.name}：${recovery}${detail}` });
+        }
+        if (item.sorted) item.batch.success++;
+        if (enabled && item.last) {
+          const result = item.batch.size === 1 && item.sorted
+            ? `${item.file.name} 已添加到项目末尾`
+            : `导入结束，${item.batch.success}/${item.batch.size} 个文件已添加并排至末尾`;
+          showStatus(result, { complete: true });
         }
       }
     } finally {
@@ -167,21 +225,20 @@
   }
 
   window.addEventListener("dragover", event => {
-    if (!fileDrag(event)) return;
+    if (!fileDrag(event) || event.defaultPrevented) return;
+    // File names become available at drop time. Leave native drop targets in control.
     event.preventDefault();
-    event.stopImmediatePropagation();
-    event.dataTransfer.dropEffect = "copy";
-  }, true);
+  });
   window.addEventListener("drop", event => {
     if (!fileDrag(event)) return;
+    const files = Array.from(event.dataTransfer.files).filter(file => excelPattern.test(file.name));
+    if (!files.length) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const target = { id: projectId(), tenant: window.BI?.system?.currentCorpId, owner: window.BI?.personal?.userId };
-    const files = Array.from(event.dataTransfer.files);
-    for (const file of files) {
-      const item = { file, target };
-      if (excelPattern.test(file.name) && file.size) queue.push(item);
-    }
+    const batch = { size: files.length, success: 0 };
+    files.forEach((file, index) => queue.push({ file, target, batch, last: index + 1 === files.length,
+      progress: files.length > 1 ? `（${index + 1}/${files.length}）` : "" }));
     if (queue.length) void drainQueue();
   }, true);
   window[key] = true;
@@ -189,6 +246,10 @@
     if (event.source !== window || event.origin !== location.origin || event.data?.channel !== "jsy-tools" ||
         event.data.type !== "settings" || typeof event.data.quickUploadExcel !== "boolean") return;
     enabled = event.data.quickUploadExcel;
+    if (!enabled) {
+      queue.length = 0;
+      hideToast();
+    }
   });
   window.postMessage({ channel: "jsy-tools", type: "ready" }, location.origin);
 })();

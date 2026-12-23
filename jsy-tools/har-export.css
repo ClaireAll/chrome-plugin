@@ -1,0 +1,80 @@
+dialog.jsy-har-picker {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(900px, 94vw);
+  min-width: min(520px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: 88vh;
+  padding: 0;
+  border: 1px solid #dce2eb;
+  border-radius: 8px;
+  background: white;
+  color: #192538;
+  font: 14px/1.5 system-ui, sans-serif;
+  box-shadow: 0 12px 48px #14233533;
+}
+.jsy-har-picker[open] { display: flex; flex-direction: column; }
+dialog.jsy-har-picker.jsy-har-moved { inset: auto; margin: 0; }
+.jsy-har-picker header { cursor: grab; touch-action: none; user-select: none; }
+.jsy-har-picker header:active { cursor: grabbing; }
+.jsy-har-resize { position: absolute; inset: 0 0 0 auto; width: 10px; cursor: ew-resize; touch-action: none; user-select: none; }
+.jsy-har-resize::after { content: ""; position: absolute; top: 50%; right: 2px; width: 3px; height: 28px; transform: translateY(-50%); border-radius: 2px; background: #c7d0dc; }
+.jsy-har-resize:hover::after, .jsy-har-resize:active::after { background: #00877e; }
+.jsy-har-picker::backdrop { background: rgb(20 30 47 / 40%); }
+.jsy-har-picker header, .jsy-har-picker footer {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 16px 22px;
+}
+.jsy-har-picker h2 { margin: 0 auto 0 0; font-size: 18px; font-weight: 600; }
+.jsy-har-picker .jsy-har-filename { margin: 0 22px 12px; color: #687485; overflow-wrap: anywhere; }
+.jsy-har-picker button {
+  cursor: pointer; border: 1px solid #d8dee8; border-radius: 5px;
+  background: white; color: inherit; padding: 5px 15px; font: inherit;
+}
+.jsy-har-picker header button { border: 0; padding: 0 6px; font-size: 20px; }
+.jsy-har-picker input[type="search"] {
+  margin: 0 22px 12px; padding: 6px 10px; border-radius: 5px;
+  border: 1px solid #ccd5e1; background: white; color: inherit; font: inherit;
+}
+.jsy-har-list { overflow: auto; margin: 0 22px 16px; max-height: 54vh; border: 1px solid #e1e5eb; border-radius: 5px; }
+.jsy-har-list table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.jsy-har-list th, .jsy-har-list td { padding: 8px; text-align: left; border-bottom: 1px solid #e6e9ee; }
+.jsy-har-list th { position: sticky; top: 0; background: #f2f4f7; }
+.jsy-har-list th:first-child { width: 38px; }
+.jsy-har-list th:nth-child(2) { width: 84px; }
+.jsy-har-list .jsy-har-sort { padding: 0; border: 0; background: transparent; font: inherit; }
+.jsy-har-sort span { color: #00766e; }
+.jsy-har-list .jsy-har-copy, .jsy-har-list .jsy-har-add { border: 0; background: transparent; color: #00766e; padding: 1px 4px; }
+.jsy-har-list .jsy-har-copy { width: 23px; margin-right: 3px; }
+.jsy-har-list .jsy-har-add { font-size: 12px; }
+.jsy-har-filter:not([hidden]) { display: flex; gap: 4px; margin-top: 4px; }
+.jsy-har-filter input {
+  min-width: 0; flex: 1; padding: 4px 6px; border-radius: 5px;
+  border: 1px solid #ccd5e1; background: white; color: inherit; font: inherit;
+}
+.jsy-har-filter button { padding: 4px 10px; }
+.jsy-har-exclusions { display: flex; flex-wrap: wrap; gap: 4px; max-height: 72px; overflow: auto; }
+.jsy-har-exclusions button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 2px 6px; }
+.jsy-har-list th:nth-child(3), .jsy-har-list th:last-child { width: 68px; }
+.jsy-har-list td:nth-child(4) { font-family: ui-monospace, monospace; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.jsy-har-list input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: #00766e;
+}
+.jsy-har-list tr[hidden], .jsy-har-list p[hidden] { display: none; }
+.jsy-har-list tbody tr:hover { background: #f6f9fa; }
+.jsy-har-list tbody { user-select: none; }
+.jsy-har-picker .jsy-har-marquee {
+  position: fixed; pointer-events: none; box-sizing: border-box;
+  border: 1px solid #00877e; background: rgb(0 135 126 / 12%);
+}
+.jsy-har-list p { padding: 12px; text-align: center; }
+.jsy-har-error { color: #c73a44; }
+.jsy-har-picker footer { border-top: 1px solid #e6e9ee; }
+.jsy-har-picker footer span { margin-right: auto; color: #687485; }
+.jsy-har-picker footer button:last-child { color: white; background: #00877e; border-color: transparent; }
+.jsy-har-picker footer button:disabled { cursor: default; color: #9aa3af; background: #eef0f3; }

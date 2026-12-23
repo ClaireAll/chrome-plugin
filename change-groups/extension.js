@@ -32,6 +32,7 @@ async function activate(context) {
     vscode.commands.registerCommand("changeGroups.createGroup", () => createGroup(model, provider)),
     vscode.commands.registerCommand("changeGroups.renameGroup", (item) => renameGroup(model, provider, item)),
     vscode.commands.registerCommand("changeGroups.deleteGroup", (item) => deleteGroup(model, provider, item)),
+    vscode.commands.registerCommand("changeGroups.deleteEmptyGroups", () => deleteEmptyGroups(model, provider)),
     vscode.commands.registerCommand("changeGroups.assignHunk", (item) => assignFile(model, provider, item)),
     vscode.commands.registerCommand("changeGroups.unassignHunk", (item) => unassignFile(model, provider, item)),
     vscode.commands.registerCommand("changeGroups.openFile", (item) => openFile(item)),
@@ -253,7 +254,7 @@ class ChangeGroupsModel {
       await this.refreshNow();
       if (this.error) throw new Error(this.error);
       const next = cloneState(this.state);
-      await mutator(next);
+      if (await mutator(next) === false) return;
       const normalized = normalizeState(next);
       const written = await this.writeState(normalized, this.stateSource);
       if (!written) throw new Error("分组数据刚被其他操作更新，请重试。");
@@ -405,7 +406,8 @@ class GroupTreeItem extends vscode.TreeItem {
 class FileTreeItem extends vscode.TreeItem {
   // 创建分组内的文件节点。
   constructor(repoRoot, groupId, groupName, relativePath, hunks, grouped) {
-    super(relativePath, vscode.TreeItemCollapsibleState.None);
+    super(path.basename(relativePath), vscode.TreeItemCollapsibleState.None);
+    this.id = JSON.stringify([groupId, relativePath]);
     this.kind = "file";
     this.groupId = groupId;
     this.groupName = groupName;
@@ -488,17 +490,29 @@ async function renameGroup(model, provider, item) {
 // 删除分组记录但保留所有代码改动。
 async function deleteGroup(model, provider, item) {
   if (!item?.groupId) return;
-  const group = model.state.groups.find((candidate) => candidate.id === item.groupId);
-  if (!group) return;
-  const answer = await vscode.window.showWarningMessage(
-    `删除分组“${group.name}”？代码改动会保留并回到“未分组”。`,
-    { modal: true },
-    "删除分组"
-  );
-  if (answer !== "删除分组") return;
+  await runMutation(model, provider, async (state) => {
+    const group = state.groups.find((candidate) => candidate.id === item.groupId);
+    if (!group) return false;
+    if (group.hunks.length) {
+      const answer = await vscode.window.showWarningMessage(
+        `删除分组“${group.name}”？代码改动会保留并回到“未分组”。`,
+        { modal: true },
+        "删除分组"
+      );
+      if (answer !== "删除分组") return false;
+    }
+    state.groups = state.groups.filter((candidate) => candidate.id !== group.id);
+  });
+}
 
+async function deleteEmptyGroups(model, provider) {
   await runMutation(model, provider, (state) => {
-    state.groups = state.groups.filter((candidate) => candidate.id !== item.groupId);
+    const groups = state.groups.filter((group) => group.hunks.length > 0);
+    if (groups.length === state.groups.length) {
+      vscode.window.showInformationMessage("没有空分组。");
+      return false;
+    }
+    state.groups = groups;
   });
 }
 
@@ -545,7 +559,7 @@ async function openDiff(model, diffProvider, item) {
   const documents = buildDiffDocuments(item.hunks);
   const beforeUri = diffProvider.createUri("before", item.relativePath, documents.before);
   const afterUri = diffProvider.createUri("after", item.relativePath, documents.after);
-  const title = `${item.groupName || "未分组"} · ${item.relativePath}`;
+  const title = path.basename(item.relativePath);
   await vscode.commands.executeCommand("vscode.diff", beforeUri, afterUri, title, { preview: true });
 }
 

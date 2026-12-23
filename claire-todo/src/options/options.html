@@ -109,13 +109,13 @@
                   <strong id="completedFileName">todo-completed.json</strong>
                   <span id="completedPermissionBadge" class="permission-badge">未授权</span>
                 </div>
-                <span id="completedFileStatus" class="status-text">未绑定完成记录文件</span>
+                <span id="completedFileStatus" class="status-text" aria-live="polite">正在读取文件状态…</span>
               </div>
             </div>
             <div class="control-row">
-              <button id="pickCompletedFile" type="button">更换文件</button>
+              <button id="pickCompletedFile" type="button">选择文件</button>
               <button id="createCompletedFile" type="button">新建文件</button>
-              <button id="requestCompletedPermission" type="button">权限管理</button>
+              <button id="requestCompletedPermission" type="button" disabled title="请先选择或新建 JSON 文件">权限管理</button>
             </div>
           </section>
           <section class="options-section ball-settings-section" aria-labelledby="ballThemeHeading">

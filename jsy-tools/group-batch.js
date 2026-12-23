@@ -524,7 +524,8 @@
         reportSort("勾选项已变化，请重新设置排序。");
       }
       applySort.disabled = !draft || !sortPanel;
-      applySort.textContent = draft ? `应用到 ${draft.selected.size} 项` : "应用";
+      const applyLabel = draft ? `应用到 ${draft.selected.size} 项` : "应用";
+      if (applySort.textContent !== applyLabel) applySort.textContent = applyLabel;
     }
 
     function intercept(event) {

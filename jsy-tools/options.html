@@ -6,6 +6,7 @@
   <title>jsy-tools · 插件配置</title>
   <link rel="icon" href="icons/icon-32.png">
   <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="har-export.css">
 </head>
 <body>
   <header class="topbar">
@@ -28,6 +29,42 @@
         </dl></div></details>
       </div>
     </section>
+    <section class="feature" aria-labelledby="analysis-preset-title">
+      <div class="feature-top">
+        <span class="feature-icon" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="17" height="15" rx="2"/><path d="M3 9h17M8 9v10m5-3 2.4 2.5L21 13"/></svg></span>
+        <div class="feature-heading"><h2 id="analysis-preset-title">追加或替换时预选分析表</h2><p>在项目数据源管理中选择分析表时，自动定位到当前项目，并预选与当前 Excel 预览区完整标题同名的分析表。</p></div>
+        <span id="analysis-preset-state" class="feature-state">已关闭</span>
+        <label class="switch"><input id="analysis-preset-enabled" type="checkbox" role="switch" aria-labelledby="analysis-preset-title"><span class="track" aria-hidden="true"></span></label>
+      </div>
+      <div class="feature-details"><div class="tags"><span>追加 → 分析表</span><span>替换 → 分析表</span></div>
+        <details class="usage"><summary>使用说明<span class="chevron" aria-hidden="true"></span></summary><div class="usage-content"><dl>
+          <div><dt>匹配规则</dt><dd>找不到同名分析表时，沿用弹窗原有选择。</dd></div>
+          <div><dt>操作确认</dt><dd>可以手动改选项目或分析表，点击「确定」后才执行追加或替换。</dd></div>
+        </dl></div></details>
+      </div>
+    </section>
+    <section class="feature" aria-labelledby="har-export-title">
+      <div class="feature-top">
+        <span class="feature-icon" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 4h16l-6 7v6l-4 2v-8zM18 12v8m-3-3 3 3 3-3"/></svg></span>
+        <div class="feature-heading"><h2 id="har-export-title">HAR 按需导出</h2><p id="har-export-description">导出 HAR 前，手动选择要分享的请求。仅保留勾选请求的请求与响应信息。</p></div>
+        <span id="har-export-state" class="feature-state">已关闭</span>
+        <label class="switch"><input id="har-export-enabled" type="checkbox" role="switch" aria-labelledby="har-export-title" aria-describedby="har-export-description"><span class="track" aria-hidden="true"></span></label>
+      </div>
+      <div class="feature-details">
+        <div class="tags"><span>搜索筛选</span><span>拖动框选</span><span>仅保留请求与响应</span></div>
+        <div id="local-har-option" class="step-apply-option">
+          <div><strong id="local-har-title">本地 HAR 截取</strong><p>打开本地 HAR，或将文件拖到九数云网页，选择请求后另存为新的 HAR。</p>
+            <button id="local-har-open" type="button">打开本地 HAR</button>
+            <input id="local-har-file" type="file" accept=".har" hidden>
+          </div>
+          <span id="local-har-state" class="feature-state">已关闭</span>
+          <label class="switch"><input id="local-har-enabled" type="checkbox" role="switch" aria-labelledby="local-har-title"><span class="track" aria-hidden="true"></span></label>
+        </div>
+        <details class="usage"><summary>使用说明<span class="chevron" aria-hidden="true"></span></summary><div class="usage-content"><dl>
+        <div><dt>选择请求</dt><dd>从问号菜单或原快捷键导出 HAR，搜索 URL 并勾选要导出的记录。切换搜索词会保留已有选择。</dd></div>
+        <div><dt>导出内容</dt><dd>所选请求的请求头、参数和响应正文按原样保留。额外的操作记录、控制台日志、页面错误和环境信息会被移除。</dd></div>
+      </dl></div></details></div>
+    </section>
     <section class="feature" aria-labelledby="feature-title">
       <div class="feature-top">
         <span class="feature-icon" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none"><path d="M12 15V3m0 0L7 8m5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -41,7 +78,7 @@
           <summary>使用说明<span class="chevron" aria-hidden="true"></span></summary>
           <div class="usage-content"><dl>
             <div><dt>开启后生效</dt><dd>在任意 HTTP/HTTPS 域名和端口的 /decision/home/project/项目标识 及其子页面，拖入文件即可。</dd></div>
-            <div><dt>静默导入</dt><dd>页面不显示提示、进度或结果浮层。</dd></div>
+            <div><dt>上传进度</dt><dd>左上角显示当前文件和导入阶段。批量导入按拖入顺序将新表放到项目根目录末尾。成功提示自动收起，错误详情可手动关闭。</dd></div>
             <div><dt>按需关闭</dt><dd>关闭能力后，恢复页面原有的拖拽行为。</dd></div>
           </dl></div>
         </details>
@@ -66,64 +103,6 @@
           </dl></div>
         </details>
       </div>
-    </section>
-    <section class="feature" aria-labelledby="preview-feature-title">
-      <div class="feature-top">
-        <span class="feature-icon" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M3 10h18M3 15h18M10 10v10" stroke="currentColor" stroke-width="1.7"/></svg></span>
-        <div class="feature-heading"><h2 id="preview-feature-title">表数据预览</h2><p id="preview-description">配置分析步骤时，可暂时关闭表数据预览，减少反复加载数据的等待；重新开启后，加载最后一次预览请求的数据。</p></div>
-        <span id="preview-state" class="feature-state">已关闭</span>
-        <label class="switch"><input id="table-preview" type="checkbox" role="switch" aria-labelledby="preview-feature-title" aria-describedby="preview-description"><span class="track" aria-hidden="true"></span></label>
-      </div>
-      <div class="feature-details">
-        <div class="tags"><span>项目级生效</span><span>插件能力默认关闭</span></div>
-        <details class="usage">
-          <summary>使用说明<span class="chevron" aria-hidden="true"></span></summary>
-          <div class="usage-content"><dl>
-            <div><dt>项目开关</dt><dd>左侧项目栏底部显示开关，控制当前项目内所有分析表的数据预览。设置页开关只控制此能力是否启用。</dd></div>
-            <div><dt>关闭预览</dt><dd>后续 page 请求直接返回空数据，保留字段表头，不影响步骤配置和保存；已经发出的请求不会取消。</dd></div>
-            <div><dt>重新开启</dt><dd>仅补发最后一个被拦截的请求，对应的表和步骤不一定是当前可见页面；没有缓存时不补发。</dd></div>
-            <div><dt>项目预览状态</dt><dd>开启插件能力后，项目预览状态和请求缓存仅留在当前页面内存中，刷新或重新打开后恢复开启。停用此能力后恢复正常请求并清除缓存。</dd></div>
-          </dl></div>
-        </details>
-      </div>
-    </section>
-    <section class="feature" aria-labelledby="style-feature-title">
-      <div class="feature-top">
-        <span class="feature-icon" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M3 10h18M3 15h18M10 4v16" stroke="currentColor" stroke-width="1.7"/></svg></span>
-        <div class="feature-heading"><h2 id="style-feature-title">表格样式</h2><p>调整分析表数据预览的外观，所有项目共用。</p></div>
-        <span id="style-state" class="feature-state">已关闭</span>
-        <label class="switch"><input id="table-style-enabled" type="checkbox" role="switch" aria-labelledby="style-feature-title"><span class="track" aria-hidden="true"></span></label>
-      </div>
-      <div class="style-editor">
-        <fieldset id="style-controls">
-          <legend class="sr-only">表格样式配置</legend>
-          <fieldset><legend>表格风格</legend><div class="segments">
-            <label><input type="radio" name="table-preset" value="simple"><span>简洁</span></label>
-            <label><input type="radio" name="table-preset" value="zebra" checked><span>斑马纹</span></label>
-            <label><input type="radio" name="table-preset" value="grid"><span>网格</span></label>
-          </div></fieldset>
-          <fieldset><legend>主题色</legend><div class="color-inputs"><input id="theme-color" type="color" value="#00afa5" aria-label="选择主题色"><input id="theme-hex" type="text" value="#00AFA5" maxlength="7" spellcheck="false" pattern="#[0-9a-fA-F]{6}" aria-label="主题色十六进制值" aria-describedby="color-error"></div><span id="color-error" role="status"></span>
-            <div class="swatches" aria-label="预设主题色">
-              <button type="button" data-theme-color="#00afa5" style="--swatch:#00afa5" aria-label="青色"></button>
-              <button type="button" data-theme-color="#2864db" style="--swatch:#2864db" aria-label="蓝色"></button>
-              <button type="button" data-theme-color="#7c3aed" style="--swatch:#7c3aed" aria-label="紫色"></button>
-              <button type="button" data-theme-color="#d97706" style="--swatch:#d97706" aria-label="橙色"></button>
-              <button type="button" data-theme-color="#64748b" style="--swatch:#64748b" aria-label="灰色"></button>
-            </div>
-          </fieldset>
-          <fieldset><legend>字号</legend><div class="segments">
-            <label><input type="radio" name="table-size" value="small"><span>小</span></label>
-            <label><input type="radio" name="table-size" value="medium" checked><span>中</span></label>
-            <label><input type="radio" name="table-size" value="large"><span>大</span></label>
-          </div></fieldset>
-        </fieldset>
-        <div class="style-preview"><h3>效果预览 <span>即时预览</span></h3><div class="sample-wrap"><table id="style-sample" aria-label="表格样式示例"><thead><tr><th>客户名称</th><th>签约日期</th><th>合同金额</th></tr></thead><tbody><tr><td>客户 A</td><td>2026-10-12</td><td>25,000</td></tr><tr><td>客户 B</td><td>2026-10-13</td><td>18,600</td></tr><tr><td>客户 C</td><td>2026-10-14</td><td>32,800</td></tr><tr><td>客户 D</td><td>2026-10-15</td><td>46,000</td></tr></tbody></table></div></div>
-      </div>
-      <div class="feature-details style-details"><div class="tags"><span>所有项目共用</span><span>刷新后保留</span></div><details class="usage"><summary>使用说明<span class="chevron" aria-hidden="true"></span></summary><div class="usage-content"><dl>
-        <div><dt>作用范围</dt><dd>仅调整分析表编辑页下方的数据预览表格，不改变图表组件、原始数据或导出内容。</dd></div>
-        <div><dt>主题和字号</dt><dd>主题色自动搭配表头、普通行底色和边框。小、中、大分别为 12、14、16px，表头与数据同步调整。业务标记底色保留。</dd></div>
-        <div><dt>自动保存</dt><dd>同一浏览器配置下所有项目共用；关闭能力后恢复原样式，配置仍保留。</dd></div>
-      </dl></div></details></div>
     </section>
     <section class="feature" aria-labelledby="corp-search-title">
       <div class="feature-top">
@@ -238,29 +217,9 @@
         </dl></div></details>
       </div>
     </section>
-    <section class="feature" aria-labelledby="recent-projects-title">
-      <div class="feature-top">
-        <span class="feature-icon" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none"><path d="M4 8h16m0 0-4-4m4 4-4 4M20 16H4m0 0 4-4m-4 4 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <div class="feature-heading"><h2 id="recent-projects-title">项目快速切换</h2><p id="recent-projects-description">在项目名左侧显示下拉，快速切换最近打开的项目。</p></div>
-        <span id="recent-projects-state" class="feature-state">已关闭</span>
-        <label class="switch"><input id="recent-projects-enabled" type="checkbox" role="switch" aria-labelledby="recent-projects-title" aria-describedby="recent-projects-description"><span class="track" aria-hidden="true"></span></label>
-      </div>
-      <div class="feature-details">
-        <div class="tags"><span>复用左侧最近项目</span><span>项目内切换</span></div>
-        <details class="usage">
-          <summary>使用说明<span class="chevron" aria-hidden="true"></span></summary>
-          <div class="usage-content"><dl>
-            <div><dt>入口位置</dt><dd>项目内左上角，当前项目名称的左侧。</dd></div>
-            <div><dt>项目来源</dt><dd>展示首页左侧已有的最近打开项目，与原列表保持一致。</dd></div>
-            <div><dt>快速切换</dt><dd>展开下拉后，点击项目即可切换；当前项目显示选中标记。</dd></div>
-            <div><dt>按需关闭</dt><dd>默认关闭，设置自动保存；关闭后隐藏项目内下拉，不影响原有最近项目列表。</dd></div>
-          </dl></div>
-        </details>
-      </div>
-    </section>
     <footer><span class="saved-dot" aria-hidden="true"></span><span id="save-status" role="status" aria-live="polite">设置自动保存</span><span class="footer-brand">jsy-tools</span></footer>
   </main>
-  <script src="table-style-common.js"></script>
   <script src="options.js"></script>
+  <script src="har-export.js"></script>
 </body>
 </html>

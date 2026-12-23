@@ -208,6 +208,8 @@
         [data-jsy-corp-group] > .corp-switch-btn { margin-top: auto; }
         [data-jsy-corp-group-empty] > .corp-desc, [data-jsy-corp-group-empty] > .corp-wrapper { display: none !important; }
         [data-jsy-corp-hidden] { display: none !important; }
+        .corps-container[data-jsy-corp-list] > [class~="!my-2"]:not(:has(~ .group:not([data-jsy-corp-hidden]))),
+        .corps-container[data-jsy-corp-list] > [class~="!my-2"]:not(:has(~ .group:not([data-jsy-corp-hidden]))) + .font-bold { display: none !important; }
       `;
       document.documentElement.append(style);
     }
